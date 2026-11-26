@@ -1,0 +1,16 @@
+# B's call slice — install into a Python 3.12 venv:
+#   py -3.12 -m venv .venv
+#   .venv\Scripts\python.exe -m pip install -r requirements-calls.txt
+fastapi==0.165.0
+uvicorn==0.54.0
+websockets==17.4
+numpy==2.5.5
+scipy==1.18.1
+PyAudioWPatch==0.2.12.9
+pycaw==20260927
+comtypes==1.5.0
+psutil==7.2.2
+sounddevice==0.5.6
+faster-whisper==1.2.1
+httpx==0.28.1
+python-dotenv==1.2.4

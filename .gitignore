@@ -1,0 +1,16 @@
+# secrets — never commit
+.env
+.env.*
+
+# local environment / caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# live-test transcripts (may contain real call content)
+logs/
+
+# editor / OS
+.DS_Store
+Thumbs.db
