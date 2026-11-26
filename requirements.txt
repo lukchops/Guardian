@@ -1,0 +1,5 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+anthropic
+# B (calls) adds: pyaudiowpatch pycaw comtypes + STT SDK

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guardian</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◉</span>
+      <span class="brand-name">Guardian</span>
+      <span class="brand-sub">an AI bodyguard on Grandma's phone</span>
+    </div>
+    <div class="operator" aria-label="Demo controls">
+      <button class="op" data-preset="scam">Send scam text</button>
+      <button class="op" data-preset="genuine1">Send genuine text</button>
+      <button class="op" data-preset="genuine2">Send PostNL notice</button>
+      <button class="op op-reset" id="btn-reset">Reset</button>
+      <span class="ws-status" id="ws-status" title="Server connection">● offline</span>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- ============ Grandma's phone ============ -->
+    <section class="col col-phone" aria-label="Grandma's phone">
+      <div class="col-label">Grandma Riet's phone</div>
+      <div class="phone" id="phone">
+        <div class="phone-status"><span id="clock">11:02</span><span>●●● 4G ▮</span></div>
+        <nav class="phone-tabs" role="tablist">
+          <button class="tab active" role="tab" data-tab="chat-view">Messages</button>
+          <button class="tab" role="tab" data-tab="call-view">Call</button>
+        </nav>
+
+        <div class="phone-screen">
+          <div id="chat-view" class="view active" role="tabpanel">
+            <div class="chat-header">
+              <div class="avatar">💬</div>
+              <div>
+                <div class="chat-title">Messages</div>
+                <div class="chat-sub">Protected by Guardian</div>
+              </div>
+            </div>
+            <div class="chat-feed" id="chat-feed">
+              <div class="chat-empty" id="chat-empty">No new messages</div>
+            </div>
+          </div>
+
+          <div id="call-view" class="view" role="tabpanel">
+            <!-- B (call.js) renders here -->
+          </div>
+
+          <!-- Shared warning overlay (scam only) -->
+          <div id="overlay" class="overlay" hidden role="alertdialog" aria-modal="true"
+               aria-labelledby="overlay-reason">
+            <div class="overlay-card">
+              <div class="overlay-kicker">Guardian noticed something</div>
+              <p class="overlay-reason" id="overlay-reason"></p>
+              <p class="overlay-action" id="overlay-action"></p>
+              <div class="overlay-buttons" id="overlay-buttons"></div>
+            </div>
+          </div>
+          <div id="toast" class="toast" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ AI brain ============ -->
+    <section class="col col-brain" aria-label="AI brain">
+      <div class="col-label">AI brain</div>
+      <div id="brain" class="panel">
+        <div class="meter" id="risk-meter" data-risk="none" aria-label="Risk level">
+          <div class="meter-seg seg-safe">Safe</div>
+          <div class="meter-seg seg-suspicious">Suspicious</div>
+          <div class="meter-seg seg-scam">Scam</div>
+        </div>
+
+        <dl class="facts">
+          <div><dt>Channel</dt><dd id="f-channel">—</dd></div>
+          <div><dt>From</dt><dd id="f-from">—</dd></div>
+          <div><dt>Claims to be</dt><dd id="f-claim">—</dd></div>
+          <div><dt>Number matches?</dt><dd id="f-match">—</dd></div>
+          <div><dt>Checked in</dt><dd id="f-latency">—</dd></div>
+        </dl>
+
+        <div class="brain-block">
+          <div class="block-title">Red flags</div>
+          <div class="chips" id="chips"><span class="muted">Waiting for a message…</span></div>
+        </div>
+
+        <div class="brain-block">
+          <div class="block-title">Reasoning</div>
+          <p class="brain-assessment" id="brain-assessment">—</p>
+        </div>
+
+        <div class="brain-block">
+          <div class="block-title">What Guardian tells her</div>
+          <p class="brain-reason" id="brain-reason">—</p>
+          <p class="brain-action" id="brain-action"></p>
+        </div>
+        <!-- B's call.js appends the live call transcript section here -->
+      </div>
+    </section>
+
+    <!-- ============ Peter's phone ============ -->
+    <section class="col col-guardian" aria-label="Guardian alerts">
+      <div class="col-label">Peter's phone (son)</div>
+      <div id="guardian" class="panel guardian">
+        <div class="guardian-head">
+          <div class="avatar small">P</div>
+          <div>
+            <div class="chat-title">Guardian alerts</div>
+            <div class="chat-sub">Only high-risk events</div>
+          </div>
+        </div>
+        <ul class="alerts" id="alerts">
+          <li class="muted alerts-empty">All quiet. Mum is fine.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ Try it yourself ============ -->
+  <section class="tryit" aria-label="Try it yourself">
+    <div class="col-label">Try it yourself</div>
+    <form id="tryit-form" class="tryit-form">
+      <input id="tryit-from" type="text" value="+31 6 12345678" aria-label="From number" required>
+      <textarea id="tryit-text" rows="2" placeholder="Paste or type any message, e.g. a text you received…"
+                aria-label="Message text" required></textarea>
+      <button type="submit" id="tryit-btn">Check it</button>
+    </form>
+  </section>
+
+  <script src="/static/chat.js"></script>
+  <script src="/static/call.js" onerror="console.info('call.js not present yet')"></script>
+</body>
+</html>

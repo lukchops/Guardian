@@ -1,0 +1,18 @@
+{
+  "user": {"name": "Grandma Riet", "language": "en", "address_as": "mum"},
+  "safe_word": "tulips",
+  "contacts": [
+    {"name": "Marieke", "relation": "daughter", "phone": "+31 6 11111111",
+     "notes": "lives in Utrecht, always calls her 'mum', never asks for money by text"},
+    {"name": "Peter", "relation": "son", "phone": "+31 6 22222222", "is_guardian": true,
+     "notes": "gets alerts when something looks like a scam"},
+    {"name": "Sanne", "relation": "granddaughter", "phone": "+31 6 33333333",
+     "notes": "Marieke's daughter, student, texts grandma to chat"},
+    {"name": "PostNL", "relation": "parcel service", "phone": "PostNL",
+     "notes": "official sender ID; real notices never ask for payment by link"},
+    {"name": "Dr. Jansen (GP)", "relation": "doctor", "phone": "+31 30 1234567",
+     "notes": "sends appointment reminders"},
+    {"name": "Apotheek Centrum", "relation": "pharmacy", "phone": "Apotheek",
+     "notes": "texts when a prescription is ready to pick up"}
+  ]
+}
