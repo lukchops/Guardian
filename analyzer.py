@@ -295,7 +295,7 @@ def _call_cli(system: str, user: str) -> dict:
          "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config",
          "--setting-sources", "", "--system-prompt", system,
          "--json-schema", json.dumps(VERDICT_SCHEMA)],
-        input=user, capture_output=True, text=True, timeout=45,
+        input=user, capture_output=True, text=True, encoding="utf-8", timeout=45,
         cwd=tempfile.gettempdir(),
     )
     if proc.returncode != 0:

@@ -50,6 +50,11 @@
   .gc-ops button.gc-primary { background:#005c4b; border-color:#00a884; }
   .gc-ops input { width:130px; }
   .gc-ops .gc-err { flex-basis:100%; font-size:12px; color:#ff6b6b; min-height:1em; }
+  .gc-ops-inline { display:contents; }
+  .gc-ops-inline .gc-num { width:130px; cursor:text; }
+  .gc-ops-inline .gc-err { font-size:12px; color:#d64545; }
+  #call-view .gc { height:100%; }
+  #call-view .gc-screen { height:100%; box-sizing:border-box; justify-content:center; border-radius:0; }
   .gc-brain h3 { margin: 0 0 6px; font-size:14px; }
   .gc-transcript { max-height: 220px; overflow-y:auto; font-size:14px; line-height:1.45;
         padding:8px 10px; border-radius:8px; background: rgba(127,127,127,.08); min-height:3em; }
@@ -113,7 +118,10 @@
   const fallbackAlert = el("div", "gc-fallback-alert");
   screen.append(avatar, numberEl, unknownEl, status, timerEl, riskEl, banner, fallbackAlert);
 
-  const ops = el("div", "gc-ops");
+  // Operator controls go in A's header bar (.operator) next to "Send scam text";
+  // standalone (dev harness) they sit under the call screen.
+  const opBar = document.querySelector(".operator");
+  const ops = opBar ? el("span", "gc-ops-inline") : el("div", "gc-ops");
   const numInput = el("input");
   numInput.value = storedNumber();
   numInput.title = "Caller number (the scam phone)";
@@ -121,13 +129,19 @@
     saveNumber(numInput.value.trim());
     numberEl.textContent = pretty(numInput.value.trim());
   });
-  const btnLive = el("button", "gc-primary", "Start live call");
-  const btnFallback = el("button", "", "Play fallback call");
-  const btnStop = el("button", "", "Stop");
-  const errEl = el("div", "gc-err");
+  const btnLive = el("button", opBar ? "op" : "gc-primary", "Start live call");
+  const btnFallback = el("button", opBar ? "op" : "", "Play fallback call");
+  const btnStop = el("button", opBar ? "op" : "", "Stop call");
+  const errEl = el(opBar ? "span" : "div", "gc-err");
+  if (opBar) numInput.className = "op gc-num";
   ops.append(numInput, btnLive, btnFallback, btnStop, errEl);
 
-  root.append(screen, ops);
+  root.append(screen);
+  if (opBar) {
+    opBar.insertBefore(ops, document.getElementById("btn-reset") || opBar.firstChild);
+  } else {
+    root.append(ops);
+  }
   view.appendChild(root);
 
   // ------------------------------------------------------------------ brain section
@@ -136,16 +150,13 @@
   brainSec.style.color = "inherit";
   const brainTitle = el("h3", "", "Live call transcript");
   const transcriptEl = el("div", "gc-transcript");
-  const chipsEl = el("div", "gc-chips");
-  const metaEl = el("div", "gc-meta");
-  brainSec.append(brainTitle, transcriptEl, chipsEl, metaEl);
+  brainSec.append(brainTitle, transcriptEl);
+  // Red flags, risk meter, claim/number facts are rendered by chat.js for calls too.
   if (brain) brain.appendChild(brainSec);
 
   // ------------------------------------------------------------------ state
   let timerId = null;
   let activeSince = null;
-  const seenFlags = new Set();
-  let verdictCount = 0;
 
   function setStatus(text, dotClass) {
     statusText.textContent = text;
@@ -190,10 +201,6 @@
     setRisk(null);
     banner.className = "gc-banner";
     fallbackAlert.className = "gc-fallback-alert";
-    chipsEl.textContent = "";
-    seenFlags.clear();
-    verdictCount = 0;
-    metaEl.textContent = "";
     transcriptEl.textContent = "";
     transcriptEl.append(el("span", "gc-empty", "No call yet."));
   }
@@ -236,36 +243,20 @@
     const ev = d(e);
     if (ev.channel !== "call") return;
     const v = ev.verdict || {};
-    verdictCount += 1;
     setRisk(v.risk);
-    for (const f of v.red_flags || []) {
-      const key = String(f).toLowerCase();
-      if (seenFlags.has(key)) continue;
-      seenFlags.add(key);
-      chipsEl.append(el("span", "gc-chip", f));
-    }
     if (v.risk === "suspicious") {
       banner.textContent = `⚠ Be careful: ${v.reason_for_user || "something about this call is unusual."}`;
       banner.className = "gc-banner show";
-    } else if (v.risk === "safe") {
-      banner.className = "gc-banner";
-    } else if (v.risk === "scam") {
+    } else {
       banner.className = "gc-banner";
     }
-    const parts = [`check #${verdictCount}`];
-    if (v.latency_ms) parts.push(`${v.latency_ms} ms`);
-    if (v.claimed_identity) parts.push(`claims: ${v.claimed_identity}`);
-    if (v.number_matches_claim === false) parts.push("number does NOT match");
-    metaEl.textContent = parts.join(" · ");
   });
 
   window.addEventListener("interrupt", (e) => {
     const ev = d(e);
     if (ev.channel !== "call") return;
-    if (typeof window.showInterrupt === "function") {
-      window.showInterrupt(ev);
-      return;
-    }
+    // chat.js already calls window.showInterrupt() for every interrupt event.
+    if (typeof window.showInterrupt === "function") return;
     // A's overlay not loaded (standalone testing): show it inline and speak it.
     fallbackAlert.textContent = `${ev.reason_for_user} ${ev.safe_action}`;
     fallbackAlert.className = "gc-fallback-alert show";
@@ -287,7 +278,10 @@
 
   window.callActions = {
     hangUp: () => post("/api/call/stop"),
-    resume: () => post("/api/call/resume"),
+    resume: () => post("/api/call/resume").then((r) => {
+      if (r && r.ok) setStatus("Guardian is listening (warning dismissed)", "live");
+      return r;
+    }),
     startLive: () => btnLive.click(),
     startFallback: () => btnFallback.click(),
   };

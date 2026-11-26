@@ -156,8 +156,8 @@ def _get_broadcast():
     return fn
 
 
-def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+def _now() -> float:
+    return time.time()  # epoch seconds, same as A's events (chat.js fmtTime expects this)
 
 
 # ---------------------------------------------------------------- call session
@@ -209,9 +209,11 @@ class CallSession:
 
     def resume(self) -> None:
         """'Continue anyway': unmute and keep transcribing (analysis stays off once flagged)."""
+        # No call_state "active" here: chat.js resets the brain panel on "active", which would
+        # wipe the scam verdict. call.js updates its own status when resume succeeds.
         if self.muted:
             self._set_muted(False)
-            self._set_state("active")
+            self.state = "active"
 
     def _set_muted(self, muted: bool) -> None:
         self.muted = muted
