@@ -290,7 +290,8 @@
     if (channel === "call") showTab("call-view");
     $("overlay").hidden = false;
     btns.querySelector("button")?.focus();
-    speak(`${reason_for_user || ""} ${safe_action || ""}`.trim());
+    // Real WhatsApp mode: Python speaks over the call / shows a native popup, so stay quiet.
+    if (info?.browser_speak !== false) speak(`${reason_for_user || ""} ${safe_action || ""}`.trim());
   };
 
   window.addEventListener("interrupt", ({ detail }) => window.showInterrupt(detail));
@@ -327,10 +328,23 @@
     return r.json();
   }
 
+  // no-phone mode: presets go out as REAL WhatsApp messages (scam account -> Grandma's WhatsApp
+  // Desktop); the WhatsApp watcher then picks them up. Otherwise: simulated chat as before.
+  const realWhatsApp = document.body.classList.contains("no-phone");
   document.querySelectorAll(".op[data-preset]").forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true;
-    try { await post("/api/demo/message", { preset: b.dataset.preset }); }
-    finally { b.disabled = false; }
+    const label = b.textContent;
+    try {
+      if (realWhatsApp) {
+        b.textContent = "Sending…";
+        const r = await post("/api/wa/send", { preset: b.dataset.preset });
+        b.textContent = r && r.ok ? "Sent ✓" : "Failed";
+        if (!(r && r.ok)) toast(`WhatsApp send failed: ${r?.detail || "unknown error"}`);
+        await new Promise((res) => setTimeout(res, 2500));
+      } else {
+        await post("/api/demo/message", { preset: b.dataset.preset });
+      }
+    } finally { b.textContent = label; b.disabled = false; }
   }));
   $("btn-reset").addEventListener("click", () => post("/api/reset"));
 

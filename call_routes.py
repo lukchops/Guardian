@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 import override
 import stt
@@ -156,6 +156,16 @@ def _get_broadcast():
     return fn
 
 
+def pretty_number(num: str) -> str:
+    """'+38640123456' -> '+386 40 123 456' (how the call screen shows it)."""
+    d = re.sub(r"\D", "", num or "")
+    if d.startswith("386") and len(d) == 11:
+        return f"+386 {d[3:5]} {d[5:8]} {d[8:]}"
+    if d.startswith("31") and len(d) == 11:
+        return f"+31 {d[2]} {d[3:]}"
+    return num
+
+
 def _now() -> float:
     return time.time()  # epoch seconds, same as A's events (chat.js fmtTime expects this)
 
@@ -214,6 +224,10 @@ class CallSession:
         if self.muted:
             self._set_muted(False)
             self.state = "active"
+            if self.mode == "fallback":
+                import popup
+
+                popup.call_status("")  # back to the timer
 
     def _set_muted(self, muted: bool) -> None:
         self.muted = muted
@@ -222,10 +236,30 @@ class CallSession:
         else:
             self.source.set_muted(muted)
 
+    def _wait_for_answer(self, timeout: float = 45.0) -> bool:
+        """Recorded call: show the incoming-call window over WhatsApp and wait for Accept."""
+        import popup
+
+        answered = threading.Event()
+        popup.incoming_call(pretty_number(self.from_number), answered.set, self.stop)
+        deadline = time.monotonic() + timeout
+        while not answered.is_set() and not self.stopped.is_set():
+            if time.monotonic() > deadline:
+                log.info("call not answered in %.0fs", timeout)
+                popup.call_end(0)
+                return False
+            time.sleep(0.1)
+        if self.stopped.is_set():
+            return False
+        popup.call_connected(lambda: threading.Thread(target=self.stop, daemon=True).start())
+        return True
+
     def _run(self) -> None:
         log.info("call start mode=%s from=%s", self.mode, self.from_number)
         self._set_state("ringing")
         try:
+            if self.mode == "fallback" and not self._wait_for_answer():
+                return  # declined / not answered -> finally sends "ended"
             for i, wav in enumerate(self.source):
                 if self.stopped.is_set():
                     break
@@ -256,6 +290,10 @@ class CallSession:
                 override.unmute_whatsapp()
             if not self.flagged and self.last_verdict is not None:
                 _memory_add("call", self.from_number, self.transcript, self.last_verdict)
+            if self.mode == "fallback" and not self.replaced:
+                import popup
+
+                popup.call_end(2500 if self.flagged else 1200)
             self._set_state("ended")
             log.info("call end: %s", self.summary())
 
@@ -302,11 +340,18 @@ class CallSession:
     def _interrupt(self, verdict: dict) -> None:
         self.flagged_at = time.monotonic()
         self._set_muted(True)
+        reason = verdict.get("reason_for_user") or "This call looks like a scam."
+        action = verdict.get("safe_action") or f"Hang up and call {CONTACT_NAME} on her real number."
+        # Audio override: WhatsApp is muted, Windows speaks the warning over the call.
+        override.speak_warning(f"Warning from Guardian. {reason} {action}")
+        if self.mode == "fallback":
+            import popup
+
+            popup.call_status("⚠ Paused by Guardian — likely scam", alarm=True)
         self.emit({"type": "interrupt", "channel": "call",
-                   "reason_for_user": verdict.get("reason_for_user") or "This call looks like a scam.",
-                   "safe_action": verdict.get("safe_action")
-                   or f"Hang up and call {CONTACT_NAME} on her real number.",
-                   "contact_name": CONTACT_NAME, "contact_phone": CONTACT_PHONE})
+                   "reason_for_user": reason, "safe_action": action,
+                   "contact_name": CONTACT_NAME, "contact_phone": CONTACT_PHONE,
+                   "browser_speak": False})  # Python already speaks; the browser stays quiet
         alert = verdict.get("guardian_alert") or (
             f"{datetime.now():%H:%M} — Call interrupted: someone posing as "
             f"{verdict.get('claimed_identity') or 'family'} asked for money.")
@@ -345,18 +390,33 @@ def _stop_current(replacing: bool = False) -> None:
         _session = None
 
 
+def start_call(mode: str, from_number: str, loop, only_if_idle: bool = False) -> bool:
+    """Start (or switch to) a call session. Used by the route and by whatsapp_watcher.
+
+    only_if_idle: a real incoming WhatsApp call. If the operator already pressed
+    "Start live call" and nobody has spoken yet, just fill in the real caller number.
+    """
+    global _session
+    with _session_lock:
+        if only_if_idle and _session is not None and _session.state != "ended":
+            if _session.mode == "live" and _session.active_at is None:
+                _session.from_number = from_number
+                _session._set_state("ringing")
+                log.info("live call: caller number set to %s", from_number)
+            return False
+        _stop_current(replacing=True)  # one click switches live <-> fallback
+        _session = CallSession(mode, from_number, loop)
+        _session.start()
+        return True
+
+
 # ---------------------------------------------------------------- routes
 @router.post("/api/call/start")
 async def call_start(mode: str = Query("fallback", pattern="^(live|fallback)$"),
                      from_number: str = Query(DEFAULT_FROM)):
-    global _session
     if mode == "fallback" and not FALLBACK_WAV.exists():
         raise HTTPException(400, f"fallback recording missing: {FALLBACK_WAV}")
-    loop = asyncio.get_running_loop()
-    with _session_lock:
-        _stop_current(replacing=True)  # one click switches live <-> fallback
-        _session = CallSession(mode, from_number, loop)
-        _session.start()
+    start_call(mode, from_number, asyncio.get_running_loop())
     return {"ok": True, "mode": mode, "from_number": from_number}
 
 
@@ -381,3 +441,60 @@ async def call_resume():
 @router.get("/api/call/status")
 async def call_status():
     return _session.summary() if _session else {"state": "idle"}
+
+
+@router.get("/api/call/config")
+async def call_config():
+    """Defaults for the operator bar: the scam phone's number links text, call and memory."""
+    import wa_sender
+
+    return {"from_number": DEFAULT_FROM, "wa_sender_linked": wa_sender.linked(),
+            "fallback_ready": FALLBACK_WAV.exists()}
+
+
+@router.post("/api/debug/popup")
+async def debug_popup():
+    """Rehearsal helper: show a test popup over WhatsApp without sending anything."""
+    import popup
+
+    popup.show({"risk": "scam", "reason_for_user": "Test: this is where the warning appears.",
+                "safe_action": "If you can read this over WhatsApp, the popup is placed right."},
+               CONTACT_NAME, kicker="Guardian test popup", dismiss="Close test")
+    return {"ok": True}
+
+
+@router.post("/api/wa/send-scam")
+async def wa_send_scam():
+    """Send the demo scam text as a real WhatsApp message (scam account -> Grandma)."""
+    return await wa_send({"preset": "scam"})
+
+
+@router.post("/api/wa/send")
+async def wa_send(body: dict = Body(default={})):
+    """Send one of A's demo presets (scam / genuine1 / genuine2) as a real WhatsApp message."""
+    import wa_sender
+
+    preset = (body or {}).get("preset", "scam")
+    srv = sys.modules.get("server") or sys.modules.get("__main__")
+    presets = getattr(srv, "PRESETS", {}).get("en", {})
+    if preset not in presets:
+        raise HTTPException(400, f"unknown preset {preset!r}; use one of {list(presets)}")
+    text = presets[preset][1]
+    if preset == "scam":
+        text = os.getenv("WA_SCAM_TEXT", text)
+    to = os.getenv("WA_GRANDMA_NUMBER", "")
+    try:
+        return await asyncio.to_thread(wa_sender.send, to, text)
+    except Exception as e:
+        raise HTTPException(500, str(e)) from e
+
+
+# Real WhatsApp texts + incoming calls (reads Windows notifications). WA_WATCH=0 disables.
+import whatsapp_watcher  # noqa: E402
+
+whatsapp_watcher.start()
+
+if os.getenv("WA_WATCH", "1") != "0":  # pre-load the scam account's WhatsApp Web (headless)
+    import wa_sender  # noqa: E402
+
+    threading.Thread(target=wa_sender.warm_up, daemon=True).start()

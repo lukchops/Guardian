@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Guardian</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
-<body>
+<!-- no-phone: real WhatsApp runs on the left half of the screen, so the simulated phone is hidden.
+     Remove the class to bring the simulated phone back. -->
+<body class="no-phone">
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">◉</span>
@@ -14,9 +16,10 @@
       <span class="brand-sub">an AI bodyguard on Grandma's phone</span>
     </div>
     <div class="operator" aria-label="Demo controls">
-      <button class="op" data-preset="scam">Send scam text</button>
-      <button class="op" data-preset="genuine1">Send genuine text</button>
-      <button class="op" data-preset="genuine2">Send PostNL notice</button>
+      <!-- demo order: 1 genuine (nothing happens) -> 2 scam (popup) -> 3 scam call (voice override) -->
+      <button class="op" data-preset="genuine1">1 · Send genuine text</button>
+      <button class="op" data-preset="scam">2 · Send scam text</button>
+      <!-- call.js inserts "3 · Play scam call" and "Stop call" here -->
       <button class="op op-reset" id="btn-reset">Reset</button>
       <span class="ws-status" id="ws-status" title="Server connection">● offline</span>
     </div>
@@ -132,7 +135,8 @@
     </form>
   </section>
 
-  <script src="/static/chat.js"></script>
-  <script src="/static/call.js" onerror="console.info('call.js not present yet')"></script>
+  <!-- bump ?v= after changing a file so browsers don't use a stale cached copy -->
+  <script src="/static/chat.js?v=6"></script>
+  <script src="/static/call.js?v=6" onerror="console.info('call.js not present yet')"></script>
 </body>
 </html>

@@ -53,6 +53,13 @@
   .gc-ops-inline { display:contents; }
   .gc-ops-inline .gc-num { width:130px; cursor:text; }
   .gc-ops-inline .gc-err { font-size:12px; color:#d64545; }
+  .gc-brain { margin-bottom:16px; }
+  .gc-compact { margin-bottom:12px; }
+  .gc-compact .gc-screen { flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:flex-start;
+        gap:8px 14px; padding:12px 14px; text-align:left; }
+  .gc-compact .gc-avatar { width:40px; height:40px; font-size:20px; }
+  .gc-compact .gc-number { font-size:18px; }
+  .gc-compact .gc-banner, .gc-compact .gc-fallback-alert { flex-basis:100%; }
   #call-view .gc { height:100%; }
   #call-view .gc-screen { height:100%; box-sizing:border-box; justify-content:center; border-radius:0; }
   .gc-brain h3 { margin: 0 0 6px; font-size:14px; }
@@ -129,12 +136,19 @@
     saveNumber(numInput.value.trim());
     numberEl.textContent = pretty(numInput.value.trim());
   });
+  const btnWaText = el("button", opBar ? "op" : "gc-primary", "Send WhatsApp scam text");
+  btnWaText.title = "Sends the scam text as a real WhatsApp message from the scam account";
   const btnLive = el("button", opBar ? "op" : "gc-primary", "Start live call");
-  const btnFallback = el("button", opBar ? "op" : "", "Play fallback call");
+  const btnFallback = el("button", opBar ? "op" : "", opBar ? "3 · Play scam call" : "Play fallback call");
   const btnStop = el("button", opBar ? "op" : "", "Stop call");
   const errEl = el(opBar ? "span" : "div", "gc-err");
   if (opBar) numInput.className = "op gc-num";
-  ops.append(numInput, btnLive, btnFallback, btnStop, errEl);
+  // A's "Send scam text" button already sends via WhatsApp in no-phone mode, so btnWaText is
+  // only shown when that header bar is missing (dev harness).
+  // Header bar = the pitch: only the demo steps. The caller number comes from .env
+  // (CALL_FROM_NUMBER) and a real WhatsApp call starts listening by itself.
+  ops.append(...(opBar ? [btnFallback, btnStop, errEl]
+                       : [btnWaText, numInput, btnLive, btnFallback, btnStop, errEl]));
 
   root.append(screen);
   if (opBar) {
@@ -142,17 +156,28 @@
   } else {
     root.append(ops);
   }
-  view.appendChild(root);
 
   // ------------------------------------------------------------------ brain section
+  // Without the simulated phone (body.no-phone, real WhatsApp on the left half) the call card
+  // lives in the AI brain panel, right under the risk meter, and only shows during a call.
+  const noPhone = document.body.classList.contains("no-phone");
   const brain = document.getElementById("brain");
   const brainSec = el("section", "gc gc-brain");
   brainSec.style.color = "inherit";
   const brainTitle = el("h3", "", "Live call transcript");
   const transcriptEl = el("div", "gc-transcript");
-  brainSec.append(brainTitle, transcriptEl);
-  // Red flags, risk meter, claim/number facts are rendered by chat.js for calls too.
-  if (brain) brain.appendChild(brainSec);
+  if (noPhone && brain) {
+    root.classList.add("gc-compact");
+    brainSec.append(root, brainTitle, transcriptEl);
+    brainSec.hidden = true;  // shown on the first call_state
+    const meter = document.getElementById("risk-meter");
+    brain.insertBefore(brainSec, meter ? meter.nextSibling : brain.firstChild);
+  } else {
+    view.appendChild(root);
+    brainSec.append(brainTitle, transcriptEl);
+    // Red flags, risk meter, claim/number facts are rendered by chat.js for calls too.
+    if (brain) brain.appendChild(brainSec);
+  }
 
   // ------------------------------------------------------------------ state
   let timerId = null;
@@ -211,6 +236,7 @@
 
   window.addEventListener("call_state", (e) => {
     const ev = d(e);
+    brainSec.hidden = false;
     if (ev.from_number) numberEl.textContent = pretty(ev.from_number);
     switch (ev.state) {
       case "ringing":
@@ -268,13 +294,40 @@
     } catch (_) { /* no speech */ }
   });
 
-  window.addEventListener("reset", clearAll);
+  window.addEventListener("reset", () => {
+    clearAll();
+    if (noPhone) brainSec.hidden = true;
+  });
 
   // ------------------------------------------------------------------ operator buttons
   const num = () => encodeURIComponent(numInput.value.trim() || DEFAULT_FROM);
   btnLive.addEventListener("click", () => post(`/api/call/start?mode=live&from_number=${num()}`));
   btnFallback.addEventListener("click", () => post(`/api/call/start?mode=fallback&from_number=${num()}`));
   btnStop.addEventListener("click", () => post("/api/call/stop"));
+  btnWaText.addEventListener("click", async () => {
+    btnWaText.disabled = true;
+    const label = btnWaText.textContent;
+    btnWaText.textContent = "Sending…";
+    try {
+      await post("/api/wa/send-scam");
+      btnWaText.textContent = "Sent ✓";
+    } catch (_) {
+      btnWaText.textContent = label;
+    } finally {
+      setTimeout(() => { btnWaText.textContent = label; btnWaText.disabled = false; }, 3000);
+    }
+  });
+
+  // Default caller number = the scam phone (server .env CALL_FROM_NUMBER), unless edited here.
+  fetch("/api/call/config").then((r) => r.json()).then((cfg) => {
+    let edited = null;
+    try { edited = localStorage.getItem(NUMBER_KEY); } catch (_) { /* ignore */ }
+    if ((!edited || opBar) && cfg.from_number) {  // number box hidden in the header: always .env
+      numInput.value = cfg.from_number;
+      numberEl.textContent = pretty(cfg.from_number);
+    }
+    if (cfg.wa_sender_linked === false) btnWaText.title += " (not linked yet: run wa_sender.py setup)";
+  }).catch(() => {});
 
   window.callActions = {
     hangUp: () => post("/api/call/stop"),

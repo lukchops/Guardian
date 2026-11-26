@@ -11,6 +11,9 @@ __pycache__/
 # live-test transcripts (may contain real call content)
 logs/
 
+# WhatsApp Web login of the scam account (session keys!)
+.wa_sender_profile/
+
 # editor / OS
 .DS_Store
 Thumbs.db
